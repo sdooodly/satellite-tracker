@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Artemis Mission Tracker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Courier New', monospace;
+      background: #06080d;
+      color: #c8d6e5;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .dashboard {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      grid-template-rows: auto 1fr auto;
+      height: 100vh;
+      gap: 1px;
+      background: #111827;
+    }
+    .header {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, #06080d 0%, #111827 100%);
+      padding: 8px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #1e2a3a;
+    }
+    .header h1 { font-size: 1.2rem; color: #e8e8e8; letter-spacing: 3px; text-transform: uppercase; }
+    .header h1 span { color: #f39c12; }
+    .status-indicator { display: flex; align-items: center; gap: 8px; font-size: 0.7rem; color: #7f8c8d; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #f39c12; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+</style>
+</head>
+<body>
+  <div class="dashboard">
+    <div class="header">
+      <h1>Artemis <span>Mission Tracker</span></h1>
+      <div class="status-indicator">
+        <div class="status-dot" id="statusDot"></div>
+        <span id="statusText">SIMULATED</span>
+      </div>
+    </div>
+
+    <!-- 3D View -->
+    <div id="threeContainer" style="grid-column:1;grid-row:2;position:relative;overflow:hidden;background:#06080d;">
+      <canvas id="three-canvas"></canvas>
+      <div id="viewLabel" style="position:absolute;top:10px;left:14px;font-size:0.65rem;color:#3a4a6a;letter-spacing:2px;text-transform:uppercase;z-index:10;">
+        EARTH–MOON SYSTEM &nbsp;|&nbsp; <span id="viewScale"></span>
+      </div>
+      <div id="legend" style="position:absolute;bottom:10px;left:14px;font-size:0.6rem;color:#4a5a7a;z-index:10;background:rgba(6,8,13,0.8);padding:8px 12px;border-radius:4px;border:1px solid #1e2a3a;">
+        <span style="color:#4a90d9">●</span> Earth &nbsp;
+        <span style="color:#aaa">●</span> Moon &nbsp;
+        <span style="color:#f39c12">●</span> Orion &nbsp;
+        <span style="color:#f39c12">—</span> Trajectory &nbsp;
+        <span style="color:#334">—</span> Moon Orbit
+      </div>
+    </div>
+
+    <!-- Right Panel -->
+    <div style="grid-column:2;grid-row:2;display:flex;flex-direction:column;background:#0a0e17;border-left:1px solid #1e2a3a;overflow-y:auto;">
+      <div style="background:#0f1520;padding:7px 14px;font-size:0.65rem;letter-spacing:2px;text-transform:uppercase;color:#4a5a7a;border-bottom:1px solid #1e2a3a;display:flex;justify-content:space-between;">
+        <span>Mission Control</span><span id="lastUpdate">—</span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;padding:1px;flex:1;">
+        <div class="tc"><div class="tl">Distance from Earth</div><div class="tv hi" id="distEarth">—</div><div class="tu">km</div></div>
+        <div class="tc"><div class="tl">Distance to Moon</div><div class="tv bl" id="distMoon">—</div><div class="tu">km</div></div>
+        <div class="tc"><div class="tl">Velocity</div><div class="tv gr" id="velocity">—</div><div class="tu">km/h</div></div>
+        <div class="tc"><div class="tl">Altitude</div><div class="tv" id="altitude">—</div><div class="tu">km above Earth</div></div>
+        <div class="tc"><div class="tl">Mission Elapsed Time</div><div class="tv gr" id="met">—</div><div class="tu">DDD:HH:MM:SS</div></div>
+        <div class="tc"><div class="tl">Phase Angle</div><div class="tv" id="phaseAngle">—</div><div class="tu">degrees (Earth–Orion–Moon)</div></div>
+      </div>
+
+      <!-- Video -->
+      <div style="border-top:1px solid #1e2a3a;min-height:200px;">
+        <div style="background:#0f1520;padding:7px 14px;font-size:0.65rem;letter-spacing:2px;text-transform:uppercase;color:#4a5a7a;border-bottom:1px solid #1e2a3a;display:flex;justify-content:space-between;">
+          <span>NASA Live</span><span>STREAM</span>
+        </div>
+        <iframe src="https://www.youtube.com/embed/live_stream?channel=UCLA_DiR1FfKNvjuUpBHmylQ&autoplay=0&mute=1"
+          style="width:100%;height:170px;border:none;" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture"
+          allowfullscreen title="NASA Live" loading="lazy"></iframe>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <div><span>LAT: <span class="fv" id="footLat">—</span></span> <span>LON: <span class="fv" id="footLon">—</span></span> <span>ALT: <span class="fv" id="footAlt">—</span></span></div>
+      <div>Refresh: 60s &nbsp;|&nbsp; Sim: Patched Conic &nbsp;|&nbsp; <span id="clockUtc"></span></div>
+    </div>
+  </div>
+
+  <style>
+    .tc{background:#0b1018;border:1px solid #141e2e;padding:12px;display:flex;flex-direction:column;justify-content:center}
+    .tl{font-size:.6rem;color:#4a5a7a;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:5px}
+    .tv{font-size:1.3rem;color:#d0d0d0;font-weight:bold}
+    .tu{font-size:.6rem;color:#2a3a5a;margin-top:3px}
+    .tv.hi{color:#f39c12} .tv.gr{color:#2ecc71} .tv.bl{color:#3498db}
+    .footer{grid-column:1/-1;background:#080c14;padding:7px 20px;display:flex;justify-content:space-between;align-items:center;font-size:.6rem;color:#2a3a5a;border-top:1px solid #1e2a3a}
+    .footer span{margin-right:14px} .fv{color:#5a6a8a}
+  </style>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+  (function(){
+    'use strict';
+
+    // ══════════════════════════════════════════════════
+    // PHYSICAL CONSTANTS (all SI or km-based)
+    // ══════════════════════════════════════════════════
+    const R_EARTH = 6371;                // km
+    const R_MOON  = 1737.4;             // km
+    const MOON_SMA = 384400;            // km, semi-major axis
+    const MOON_ECC = 0.0549;            // eccentricity
+    const MOON_INC = 5.145 * Math.PI/180; // inclination to ecliptic
+    const MOON_PERIOD = 27.321661 * 86400; // sidereal period in seconds
+    const MOON_RAAN = 125.08 * Math.PI/180; // longitude of ascending node (epoch J2000, approximate)
+    const MOON_ARG_PERI = 318.15 * Math.PI/180; // argument of perigee (approximate)
+
+    const LAUNCH_TIME = new Date('2022-11-16T06:47:44Z').getTime();
+    const REFRESH_MS = 60000;
+
+    // ══════════════════════════════════════════════════
+    // SCENE SCALE: 1 unit = 10,000 km
+    // ══════════════════════════════════════════════════
+    const SCALE = 1 / 10000;
+
+    // ══════════════════════════════════════════════════
+    // MOON POSITION (Keplerian)
+    // ══════════════════════════════════════════════════
+    // Solve Kepler's equation M = E - e*sin(E)
+    function solveKepler(M, e, tol) {
+      let E = M;
+      for (let i = 0; i < 30; i++) {
+        const dE = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+        E -= dE;
+        if (Math.abs(dE) < (tol || 1e-10)) break;
+      }
+      return E;
+    }
+
+    // Returns Moon position in Earth-centered ecliptic frame (km)
+    function getMoonPos(dateMs) {
+      // Mean anomaly: use epoch J2000 = 2000-01-01T12:00:00Z
+      const J2000 = Date.UTC(2000, 0, 1, 12, 0, 0);
+      const dt = (dateMs - J2000) / 1000; // seconds since J2000
+      const n = 2 * Math.PI / MOON_PERIOD; // mean motion
+      // Moon mean anomaly at J2000 epoch ≈ 134.96° 
+      const M0 = 134.9634 * Math.PI / 180;
+      const M = (M0 + n * dt) % (2 * Math.PI);
+
+      const E = solveKepler(M, MOON_ECC);
+      const cosE = Math.cos(E), sinE = Math.sin(E);
+      // True anomaly
+      const nu = Math.atan2(Math.sqrt(1 - MOON_ECC*MOON_ECC) * sinE, cosE - MOON_ECC);
+      // Radius
+      const r = MOON_SMA * (1 - MOON_ECC * cosE);
+
+      // Position in orbital plane
+      const xOrb = r * Math.cos(nu);
+      const yOrb = r * Math.sin(nu);
+
+      // Rotate by argument of perigee
+      const cw = Math.cos(MOON_ARG_PERI), sw = Math.sin(MOON_ARG_PERI);
+      const x1 = xOrb * cw - yOrb * sw;
+      const y1 = xOrb * sw + yOrb * cw;
+
+      // Rotate by inclination
+      const ci = Math.cos(MOON_INC), si = Math.sin(MOON_INC);
+      const x2 = x1;
+      const y2 = y1 * ci;
+      const z2 = y1 * si;
+
+      // Rotate by RAAN
+      const cO = Math.cos(MOON_RAAN), sO = Math.sin(MOON_RAAN);
+      return {
+        x: x2 * cO - y2 * sO,
+        y: x2 * sO + y2 * cO,
+        z: z2
+      };
+    }
+
+    // ══════════════════════════════════════════════════
+    // ORION TRAJECTORY (simplified patched-conic model)
+    // ══════════════════════════════════════════════════
+    // Artemis I timeline (approximate):
+    //   T+0h:   Launch, LEO insertion
+    //   T+2h:   TLI burn, enters trans-lunar coast
+    //   T+5d:   Lunar flyby / powered flyby
+    //   T+6-10d: Distant Retrograde Orbit (DRO) around Moon
+    //   T+16d:  DRO departure
+    //   T+20d:  Lunar flyby return
+    //   T+25.5d: Earth re-entry
+    //
+    // We model this as phases with Keplerian segments.
+
+    const MISSION_DURATION = 25.5 * 86400 * 1000; // ms
+
+    function getOrionState(dateMs) {
+      const t = dateMs - LAUNCH_TIME;
+      const tSec = t / 1000;
+      const tDay = tSec / 86400;
+
+      // Repeat the mission profile cyclically for demo
+      const missionPhase = ((t % MISSION_DURATION) + MISSION_DURATION) % MISSION_DURATION;
+      const phDay = missionPhase / 86400000;
+
+      const moonPos = getMoonPos(dateMs);
+      const moonDist = Math.sqrt(moonPos.x**2 + moonPos.y**2 + moonPos.z**2);
+      const moonDir = { x: moonPos.x/moonDist, y: moonPos.y/moonDist, z: moonPos.z/moonDist };
+
+      let pos, vel;
+
+      if (phDay < 0.083) {
+        // Phase 1: LEO (0-2 hours) — circular orbit at ~200km
+        const alt = 200;
+        const r = R_EARTH + alt;
+        const orbPeriod = 2 * Math.PI * Math.sqrt(r**3 / 398600.4418); // seconds
+        const angle = (2 * Math.PI * (missionPhase/1000)) / orbPeriod;
+        // Inclined at 28.5° (KSC latitude)
+        const inc = 28.5 * Math.PI/180;
+        pos = {
+          x: r * Math.cos(angle),
+          y: r * Math.sin(angle) * Math.cos(inc),
+          z: r * Math.sin(angle) * Math.sin(inc)
+        };
+        vel = 7.8 * 3600; // ~7.8 km/s in km/h
+      } else if (phDay < 5) {
+        // Phase 2: Trans-Lunar Injection coast (2h to 5d)
+        // Interpolate from near-Earth to near-Moon along a curved path
+        const frac = (phDay - 0.083) / (5 - 0.083);
+        const easedFrac = frac * frac * (3 - 2 * frac); // smoothstep
+        const dist = R_EARTH + 300 + (moonDist - R_EARTH - 300 - 100) * easedFrac;
+
+        // Curve toward Moon's position — lead the Moon slightly
+        const leadAngle = 0.15 * (1 - frac);
+        const cL = Math.cos(leadAngle), sL = Math.sin(leadAngle);
+        const dirX = moonDir.x * cL - moonDir.y * sL;
+        const dirY = moonDir.x * sL + moonDir.y * cL;
+        const dirZ = moonDir.z;
+
+        // Add a slight out-of-plane component
+        const offPlane = 8000 * Math.sin(frac * Math.PI);
+        pos = {
+          x: dist * dirX,
+          y: dist * dirY,
+          z: dist * dirZ + offPlane
+        };
+        vel = (1.0 + 2.5 * (1 - easedFrac)) * 3600; // decelerating coast
+      } else if (phDay < 16) {
+        // Phase 3: DRO around Moon (day 5-16)
+        // Distant retrograde orbit: ~70,000 km from Moon, retrograde
+        const droRadius = 70000;
+        const droPeriod = 14 * 86400; // ~14 day period
+        const droPhase = (2 * Math.PI * ((phDay - 5) * 86400)) / droPeriod;
+        // DRO is roughly in the Moon's orbital plane, retrograde
+        const droX = droRadius * Math.cos(-droPhase); // retrograde = negative direction
+        const droY = droRadius * Math.sin(-droPhase);
+
+        // Transform DRO coords to ecliptic: use Moon's local frame
+        // Tangent direction (perpendicular to moonDir in ecliptic plane)
+        const tangent = { x: -moonDir.y, y: moonDir.x, z: 0 };
+        const tLen = Math.sqrt(tangent.x**2 + tangent.y**2);
+        tangent.x /= tLen; tangent.y /= tLen;
+        // Normal = moonDir × tangent
+        const normal = {
+          x: moonDir.y * tangent.z - moonDir.z * tangent.y,
+          y: moonDir.z * tangent.x - moonDir.x * tangent.z,
+          z: moonDir.x * tangent.y - moonDir.y * tangent.x
+        };
+
+        pos = {
+          x: moonPos.x + droX * moonDir.x + droY * tangent.x,
+          y: moonPos.y + droX * moonDir.y + droY * tangent.y,
+          z: moonPos.z + droX * moonDir.z + droY * tangent.z
+        };
+        vel = (2 * Math.PI * droRadius / droPeriod) * 3600;
+      } else if (phDay < 20) {
+        // Phase 4: Return transit — Moon to near-Earth flyby
+        const frac = (phDay - 16) / (20 - 16);
+        const easedFrac = frac * frac * (3 - 2 * frac);
+        const startDist = moonDist + 70000;
+        const endDist = R_EARTH + 500;
+        const dist = startDist + (endDist - startDist) * easedFrac;
+
+        // Reverse direction from Moon
+        const returnAngle = Math.PI + 0.3 * (1 - frac);
+        const cR = Math.cos(returnAngle), sR = Math.sin(returnAngle);
+        const dirX = moonDir.x * cR - moonDir.y * sR;
+        const dirY = moonDir.x * sR + moonDir.y * cR;
+
+        pos = {
+          x: moonPos.x + (dist - moonDist) * (-moonDir.x) + 20000 * Math.sin(frac * Math.PI) * (-moonDir.y),
+          y: moonPos.y + (dist - moonDist) * (-moonDir.y) + 20000 * Math.sin(frac * Math.PI) * moonDir.x,
+          z: moonPos.z * (1 - easedFrac) + 5000 * Math.sin(frac * Math.PI)
+        };
+        // Recalculate dist from Earth for position
+        const d = Math.sqrt(pos.x**2 + pos.y**2 + pos.z**2);
+        const targetD = startDist + (endDist - startDist) * easedFrac;
+        const scale = targetD / d;
+        pos.x *= scale; pos.y *= scale; pos.z *= scale;
+
+        vel = (0.8 + 2.8 * easedFrac) * 3600; // accelerating toward Earth
+      } else {
+        // Phase 5: Final approach & re-entry (day 20-25.5)
+        const frac = (phDay - 20) / (25.5 - 20);
+        const easedFrac = frac * frac;
+        const dist = (R_EARTH + 50000) * (1 - easedFrac) + (R_EARTH + 80) * easedFrac;
+        // Spiral in
+        const angle = frac * Math.PI * 4;
+        const inc = 28.5 * Math.PI/180;
+        pos = {
+          x: dist * Math.cos(angle),
+          y: dist * Math.sin(angle) * Math.cos(inc),
+          z: dist * Math.sin(angle) * Math.sin(inc)
+        };
+        vel = (1.0 + 10.0 * easedFrac) * 3600; // re-entry speed
+      }
+
+      const distFromEarth = Math.sqrt(pos.x**2 + pos.y**2 + pos.z**2);
+      const dx = pos.x - moonPos.x, dy = pos.y - moonPos.y, dz = pos.z - moonPos.z;
+      const distFromMoon = Math.sqrt(dx*dx + dy*dy + dz*dz);
+
+      return {
+        pos, vel, distFromEarth, distFromMoon, moonPos,
+        alt: distFromEarth - R_EARTH,
+        lat: Math.asin((pos.z || 0) / distFromEarth) * 180/Math.PI,
+        lon: Math.atan2(pos.y, pos.x) * 180/Math.PI
+      };
+    }
+
+    // ══════════════════════════════════════════════════
+    // THREE.JS SCENE
+    // ══════════════════════════════════════════════════
+    const container = document.getElementById('threeContainer');
+    const canvas = document.getElementById('three-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(container.clientWidth, container.clientHeight);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.01, 5000);
+    camera.position.set(0, 30, 55);
+    camera.lookAt(0, 0, 0);
+
+    // Ambient + directional (sun-like)
+    scene.add(new THREE.AmbientLight(0x334466, 0.6));
+    const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    sunLight.position.set(100, 40, 60);
+    scene.add(sunLight);
+
+    // Starfield
+    const starGeo = new THREE.BufferGeometry();
+    const starVerts = new Float32Array(3000 * 3);
+    for (let i = 0; i < 3000; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const r = 800 + Math.random() * 400;
+      starVerts[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+      starVerts[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+      starVerts[i*3+2] = r * Math.cos(phi);
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starVerts, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.3, sizeAttenuation: true })));
+
+    // ── Earth ──
+    const earthGeo = new THREE.SphereGeometry(R_EARTH * SCALE, 64, 64);
+    const earthMat = new THREE.MeshPhongMaterial({
+      color: 0x2255aa,
+      emissive: 0x112244,
+      emissiveIntensity: 0.15,
+      shininess: 25
+    });
+    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+    scene.add(earthMesh);
+
+    // Earth atmosphere glow
+    const atmosGeo = new THREE.SphereGeometry(R_EARTH * SCALE * 1.02, 64, 64);
+    const atmosMat = new THREE.MeshPhongMaterial({
+      color: 0x4488ff,
+      transparent: true,
+      opacity: 0.12,
+      side: THREE.FrontSide
+    });
+    scene.add(new THREE.Mesh(atmosGeo, atmosMat));
+
+    // Earth grid lines (wireframe for reference)
+    const earthWire = new THREE.LineSegments(
+      new THREE.WireframeGeometry(new THREE.SphereGeometry(R_EARTH * SCALE * 1.001, 24, 24)),
+      new THREE.LineBasicMaterial({ color: 0x1a3a6a, opacity: 0.3, transparent: true })
+    );
+    scene.add(earthWire);
+
+    // ── Moon ──
+    const moonGeo = new THREE.SphereGeometry(R_MOON * SCALE, 32, 32);
+    const moonMat = new THREE.MeshPhongMaterial({
+      color: 0x999999,
+      emissive: 0x222222,
+      emissiveIntensity: 0.1,
+      shininess: 5
+    });
+    const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+    scene.add(moonMesh);
+
+    // Moon orbit ring
+    const moonOrbitPts = [];
+    for (let i = 0; i <= 256; i++) {
+      const angle = (i / 256) * 2 * Math.PI;
+      // Use Keplerian orbit for accuracy
+      const E = solveKepler(angle, MOON_ECC);
+      const r = MOON_SMA * (1 - MOON_ECC * Math.cos(E));
+      const nu = Math.atan2(Math.sqrt(1-MOON_ECC**2)*Math.sin(E), Math.cos(E)-MOON_ECC);
+      const xOrb = r * Math.cos(nu);
+      const yOrb = r * Math.sin(nu);
+      const cw=Math.cos(MOON_ARG_PERI),sw=Math.sin(MOON_ARG_PERI);
+      const x1=xOrb*cw-yOrb*sw, y1=xOrb*sw+yOrb*cw;
+      const ci=Math.cos(MOON_INC),si=Math.sin(MOON_INC);
+      const x2=x1, y2=y1*ci, z2=y1*si;
+      const cO=Math.cos(MOON_RAAN),sO=Math.sin(MOON_RAAN);
+      moonOrbitPts.push(new THREE.Vector3(
+        (x2*cO - y2*sO)*SCALE,
+        z2*SCALE,
+        (x2*sO + y2*cO)*SCALE
+      ));
+    }
+    const moonOrbitGeo = new THREE.BufferGeometry().setFromPoints(moonOrbitPts);
+    scene.add(new THREE.Line(moonOrbitGeo, new THREE.LineBasicMaterial({ color: 0x1a2a3a, opacity: 0.4, transparent: true })));
+
+    // ── Orion craft ──
+    const craftGeo = new THREE.SphereGeometry(0.35, 16, 16);
+    const craftMat = new THREE.MeshBasicMaterial({ color: 0xf39c12 });
+    const craftMesh = new THREE.Mesh(craftGeo, craftMat);
+    scene.add(craftMesh);
+
+    // Craft glow
+    const glowGeo = new THREE.SphereGeometry(0.6, 16, 16);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xf39c12, transparent: true, opacity: 0.2 });
+    const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+    scene.add(glowMesh);
+
+    // Orion trajectory trail
+    const TRAIL_LEN = 600;
+    const trailPositions = new Float32Array(TRAIL_LEN * 3);
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+    trailGeo.setDrawRange(0, 0);
+    const trailMat = new THREE.LineBasicMaterial({ color: 0xf39c12, opacity: 0.6, transparent: true });
+    const trailLine = new THREE.Line(trailGeo, trailMat);
+    scene.add(trailLine);
+
+    // Earth–Orion line
+    const eoLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const eoLine = new THREE.Line(eoLineGeo, new THREE.LineBasicMaterial({ color: 0x2255aa, opacity: 0.2, transparent: true }));
+    scene.add(eoLine);
+
+    // Moon–Orion line
+    const moLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const moLine = new THREE.Line(moLineGeo, new THREE.LineBasicMaterial({ color: 0x666666, opacity: 0.2, transparent: true }));
+    scene.add(moLine);
+
+    // ── Labels (CSS2D-like, but we'll use HTML overlays) ──
+    const labelEarth = makeLabel('Earth', '#4a90d9');
+    const labelMoon = makeLabel('Moon', '#aaaaaa');
+    const labelOrion = makeLabel('Orion', '#f39c12');
+    container.appendChild(labelEarth);
+    container.appendChild(labelMoon);
+    container.appendChild(labelOrion);
+
+    function makeLabel(text, color) {
+      const el = document.createElement('div');
+      el.textContent = text;
+      el.style.cssText = `position:absolute;font-size:0.6rem;color:${color};pointer-events:none;z-index:10;letter-spacing:1px;text-shadow:0 0 6px rgba(0,0,0,0.8);`;
+      return el;
+    }
+
+    function projectToScreen(pos3) {
+      const v = pos3.clone().project(camera);
+      return {
+        x: (v.x * 0.5 + 0.5) * container.clientWidth,
+        y: (-v.y * 0.5 + 0.5) * container.clientHeight
+      };
+    }
+
+    function updateLabel(el, pos3) {
+      const s = projectToScreen(pos3);
+      el.style.left = (s.x + 8) + 'px';
+      el.style.top = (s.y - 8) + 'px';
+    }
+
+    // ══════════════════════════════════════════════════
+    // ORBIT CONTROLS (minimal, no dependency)
+    // ══════════════════════════════════════════════════
+    let camTheta = 0.3, camPhi = 1.1, camDist = 60;
+    let isDragging = false, lastMX = 0, lastMY = 0;
+
+    container.addEventListener('mousedown', e => { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+    window.addEventListener('mouseup', () => isDragging = false);
+    window.addEventListener('mousemove', e => {
+      if (!isDragging) return;
+      camTheta -= (e.clientX - lastMX) * 0.005;
+      camPhi = Math.max(0.1, Math.min(Math.PI - 0.1, camPhi - (e.clientY - lastMY) * 0.005));
+      lastMX = e.clientX; lastMY = e.clientY;
+    });
+    container.addEventListener('wheel', e => {
+      e.preventDefault();
+      camDist = Math.max(5, Math.min(200, camDist * (1 + e.deltaY * 0.001)));
+    }, { passive: false });
+    // Touch support
+    container.addEventListener('touchstart', e => {
+      if (e.touches.length === 1) { isDragging = true; lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY; }
+    });
+    container.addEventListener('touchmove', e => {
+      if (!isDragging || e.touches.length !== 1) return;
+      camTheta -= (e.touches[0].clientX - lastMX) * 0.005;
+      camPhi = Math.max(0.1, Math.min(Math.PI - 0.1, camPhi - (e.touches[0].clientY - lastMY) * 0.005));
+      lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+    });
+    container.addEventListener('touchend', () => isDragging = false);
+
+    // ══════════════════════════════════════════════════
+    // TRAIL HISTORY
+    // ══════════════════════════════════════════════════
+    let trailCount = 0;
+
+    function seedTrail() {
+      const now = Date.now();
+      // Seed with past positions (every 10 minutes for ~4 days back)
+      const step = 600000; // 10 min
+      const count = Math.min(TRAIL_LEN, 576); // ~4 days
+      for (let i = count; i >= 0; i--) {
+        const t = now - i * step;
+        const state = getOrionState(t);
+        const idx = trailCount * 3;
+        if (trailCount < TRAIL_LEN) {
+          trailPositions[idx]     = state.pos.x * SCALE;
+          trailPositions[idx + 1] = state.pos.z * SCALE; // swap Y/Z for Three.js
+          trailPositions[idx + 2] = state.pos.y * SCALE;
+          trailCount++;
+        }
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.setDrawRange(0, trailCount);
+    }
+
+    function addTrailPoint(pos) {
+      if (trailCount >= TRAIL_LEN) {
+        // Shift everything left
+        trailPositions.copyWithin(0, 3);
+        trailCount = TRAIL_LEN - 1;
+      }
+      const idx = trailCount * 3;
+      trailPositions[idx]     = pos.x * SCALE;
+      trailPositions[idx + 1] = pos.z * SCALE;
+      trailPositions[idx + 2] = pos.y * SCALE;
+      trailCount++;
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.setDrawRange(0, trailCount);
+    }
+
+    // ══════════════════════════════════════════════════
+    // UI UPDATE
+    // ══════════════════════════════════════════════════
+    function fmt(n, d) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('en-US', {maximumFractionDigits:d||0}); }
+
+    function updateTelemetry(state) {
+      document.getElementById('distEarth').textContent = fmt(state.distFromEarth, 1);
+      document.getElementById('distMoon').textContent = fmt(state.distFromMoon, 1);
+      document.getElementById('velocity').textContent = fmt(state.vel, 1);
+      document.getElementById('altitude').textContent = fmt(state.alt, 1);
+      document.getElementById('footLat').textContent = state.lat.toFixed(3) + '°';
+      document.getElementById('footLon').textContent = state.lon.toFixed(3) + '°';
+      document.getElementById('footAlt').textContent = fmt(state.alt, 0) + ' km';
+
+      // Phase angle: Earth–Orion–Moon
+      const eo = { x: -state.pos.x, y: -state.pos.y, z: -state.pos.z };
+      const om = { x: state.moonPos.x - state.pos.x, y: state.moonPos.y - state.pos.y, z: state.moonPos.z - state.pos.z };
+      const dot = eo.x*om.x + eo.y*om.y + eo.z*om.z;
+      const magEO = Math.sqrt(eo.x**2+eo.y**2+eo.z**2);
+      const magOM = Math.sqrt(om.x**2+om.y**2+om.z**2);
+      const angle = Math.acos(Math.max(-1, Math.min(1, dot/(magEO*magOM)))) * 180/Math.PI;
+      document.getElementById('phaseAngle').textContent = fmt(angle, 2) + '°';
+
+      const now = new Date();
+      document.getElementById('lastUpdate').textContent =
+        `${now.getUTCHours().toString().padStart(2,'0')}:${now.getUTCMinutes().toString().padStart(2,'0')}:${now.getUTCSeconds().toString().padStart(2,'0')} UTC`;
+    }
+
+    function updateMET() {
+      const diff = Date.now() - LAUNCH_TIME;
+      if (diff < 0) { document.getElementById('met').textContent = 'T-MINUS'; return; }
+      const s = Math.floor(diff/1000);
+      const d = Math.floor(s/86400), h = Math.floor((s%86400)/3600), m = Math.floor((s%3600)/60), sec = s%60;
+      document.getElementById('met').textContent =
+        `${String(d).padStart(3,'0')}:${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+    }
+
+    function updateClock() {
+      const n = new Date();
+      document.getElementById('clockUtc').textContent =
+        `UTC ${n.getUTCHours().toString().padStart(2,'0')}:${n.getUTCMinutes().toString().padStart(2,'0')}:${n.getUTCSeconds().toString().padStart(2,'0')}`;
+    }
+
+    // ══════════════════════════════════════════════════
+    // MAIN LOOP
+    // ══════════════════════════════════════════════════
+    let currentState = null;
+
+    function fetchUpdate() {
+      const now = Date.now();
+      currentState = getOrionState(now);
+      addTrailPoint(currentState.pos);
+      updateTelemetry(currentState);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Camera orbit
+      camera.position.set(
+        camDist * Math.sin(camPhi) * Math.cos(camTheta),
+        camDist * Math.cos(camPhi),
+        camDist * Math.sin(camPhi) * Math.sin(camTheta)
+      );
+      camera.lookAt(0, 0, 0);
+
+      // Update Moon position in real-time for smooth rotation
+      const now = Date.now();
+      const mp = getMoonPos(now);
+      moonMesh.position.set(mp.x * SCALE, mp.z * SCALE, mp.y * SCALE);
+
+      // Earth rotation (sidereal day ~23h56m)
+      earthMesh.rotation.y += 0.001;
+      earthWire.rotation.y = earthMesh.rotation.y;
+
+      if (currentState) {
+        const p = currentState.pos;
+        craftMesh.position.set(p.x * SCALE, p.z * SCALE, p.y * SCALE);
+        glowMesh.position.copy(craftMesh.position);
+
+        // Connection lines
+        const ePos = eoLine.geometry.attributes.position.array;
+        ePos[0]=0; ePos[1]=0; ePos[2]=0;
+        ePos[3]=craftMesh.position.x; ePos[4]=craftMesh.position.y; ePos[5]=craftMesh.position.z;
+        eoLine.geometry.attributes.position.needsUpdate = true;
+
+        const mPos = moLine.geometry.attributes.position.array;
+        mPos[0]=moonMesh.position.x; mPos[1]=moonMesh.position.y; mPos[2]=moonMesh.position.z;
+        mPos[3]=craftMesh.position.x; mPos[4]=craftMesh.position.y; mPos[5]=craftMesh.position.z;
+        moLine.geometry.attributes.position.needsUpdate = true;
+
+        // Labels
+        updateLabel(labelOrion, craftMesh.position);
+      }
+      updateLabel(labelEarth, earthMesh.position);
+      updateLabel(labelMoon, moonMesh.position);
+
+      renderer.render(scene, camera);
+    }
+
+    // Resize
+    window.addEventListener('resize', () => {
+      const w = container.clientWidth, h = container.clientHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    });
+
+    document.getElementById('viewScale').textContent = '1 unit ≈ 10,000 km';
+
+    // Init
+    seedTrail();
+    fetchUpdate();
+    updateMET();
+    updateClock();
+    animate();
+
+    setInterval(fetchUpdate, REFRESH_MS);
+    setInterval(updateMET, 1000);
+    setInterval(updateClock, 1000);
+
+  })();
+  </script>
+</body>
+</html>
